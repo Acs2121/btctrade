@@ -53,6 +53,7 @@ const el = {
   deployLabel:$('deploy-label'), deployBtn:$('deploy-btn'),
   deployWarmupNote:$('deploy-warmup-note'),
   liveBalanceHint:$('live-balance-hint'), liveAvailLabel:$('live-avail-label'), useMaxBtn:$('use-max-btn'),
+  tradeRec:$('trade-rec'),
   minNotionalHint:$('min-notional-hint'), minOrderVal:$('min-order-val'), minAllocVal:$('min-alloc-val'),
   minTradePct:$('min-trade-pct'), minTradePct2:$('min-trade-pct2'), minBalVal:$('min-bal-val'),
   deployConfirmModal:$('deploy-confirm-modal'),
@@ -315,6 +316,41 @@ function updateLiveBalanceHint() {
   }
 }
 
+function updateTradeRec() {
+  if (!el.tradeRec) return;
+  const bal = parseFloat(el.deployBalance.value) || 0;
+  if (bal <= 0) { el.tradeRec.className = 'trade-rec hidden'; return; }
+
+  const profiles = Store.profiles();
+  const profile  = profiles.find(p => p.id === el.deployProfile.value) || profiles[0];
+  const curSize  = profile ? Math.round((profile.tradeSize || 0.25) * 100) : 25;
+
+  let rec, cls, note;
+  if (bal < 10) {
+    rec = null; cls = 'trade-rec error';
+    note = `⚠ Balance too low — Binance.US requires a minimum $10 order.`;
+  } else if (bal < 40) {
+    rec = 100; cls = 'trade-rec warn';
+    note = `Recommend <strong>100% trade size</strong> — at $${bal.toFixed(0)}, all-in / all-out is the only way to reliably clear the $10 minimum.`;
+  } else if (bal < 100) {
+    rec = 50; cls = 'trade-rec warn';
+    note = `Recommend <strong>50% trade size</strong> — allows 2–3 trades before orders drop below the $10 minimum.`;
+  } else if (bal < 500) {
+    rec = 25; cls = 'trade-rec ok';
+    note = `Recommend <strong>25% trade size</strong> — balanced, multiple trades per cycle.`;
+  } else {
+    rec = null; cls = 'trade-rec good';
+    note = `<strong>10–25% trade size</strong> works well — enough capital for gradual position building.`;
+  }
+
+  const mismatch = rec !== null && curSize !== rec
+    ? ` Current profile uses <strong>${curSize}%</strong> — update it in the Profiles tab.`
+    : '';
+
+  el.tradeRec.className = cls;
+  el.tradeRec.innerHTML = `⚡ ${note}${mismatch}`;
+}
+
 let deployAsset = 'BTC';
 el.assetSel.querySelectorAll('.asset-btn').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -333,6 +369,7 @@ el.useMaxBtn?.addEventListener('click', () => {
   if (liveAvailableUsd !== null && liveAvailableUsd > 0) {
     el.deployBalance.value = liveAvailableUsd.toFixed(2);
     updateMinNotionalHint();
+    updateTradeRec();
   }
 });
 
@@ -359,8 +396,8 @@ function updateMinNotionalHint() {
   }
 }
 
-el.deployBalance.addEventListener('input',  updateMinNotionalHint);
-el.deployProfile.addEventListener('change', updateMinNotionalHint);
+el.deployBalance.addEventListener('input',  () => { updateMinNotionalHint(); updateTradeRec(); });
+el.deployProfile.addEventListener('change', () => { updateMinNotionalHint(); updateTradeRec(); });
 
 // ══════════════════════════════════════════════════════════════════
 // DEPLOY TRADER

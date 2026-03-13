@@ -925,3 +925,11 @@ textarea:focus{border-color:var(--orange)}
 }
 .dcg-total .dcg-label { color: var(--text-dim); }
 .dcg-total .dcg-val   { font-size: 16px; color: var(--white); }
+
+/* ── Trade size recommendation ───────────────────────────────────── */
+.trade-rec { font-size:10px; letter-spacing:.5px; margin-top:6px; padding:7px 10px; border-radius:3px; line-height:1.6; }
+.trade-rec.hidden { display:none; }
+.trade-rec.error  { color:var(--red);    background:rgba(255,107,107,.08); border:1px solid rgba(255,107,107,.25); }
+.trade-rec.warn   { color:var(--amber);  background:rgba(240,165,0,.08);   border:1px solid rgba(240,165,0,.3); }
+.trade-rec.ok     { color:var(--teal);   background:rgba(0,212,170,.08);   border:1px solid rgba(0,212,170,.25); }
+.trade-rec.good   { color:var(--green);  background:rgba(0,255,136,.06);   border:1px solid rgba(0,255,136,.2); }
