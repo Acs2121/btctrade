@@ -1,0 +1,48 @@
+{
+  "name": "btc-auto-trader",
+  "version": "1.0.0",
+  "description": "Bitcoin Auto Trading Bot - Vanilla JS Desktop App",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "build-mac": "electron-builder build --mac --publish never",
+    "build-win": "electron-builder build --win --publish never",
+    "build-linux": "electron-builder build --linux --publish never"
+  },
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.9.1"
+  },
+  "build": {
+    "appId": "com.btctrader.app",
+    "productName": "InverseSatoshi - BTC Automation",
+    "files": [
+      "electron/**/*",
+      "src/**/*"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "mac": {
+      "category": "public.app-category.finance",
+      "target": [
+        "dmg"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    }
+  },
+  "dependencies": {
+    "ws": "^8.16.0"
+  }
+}

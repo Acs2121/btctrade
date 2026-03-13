@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'self';
+             connect-src 'self' wss://stream.binance.us:9443 https://api.binance.us;
+             script-src 'self' 'unsafe-inline';
+             style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+             font-src 'self' https://fonts.gstatic.com data:;">
+  <title>InverseSatoshi</title>
+  <link rel="stylesheet" href="css/style.css"/>
+</head>
+<body>
+<script>
+// ── Error Log System ─────────────────────────────────────────────
+var _errorLog = [];
+
+function _logError(type, msg, detail) {
+  var entry = '[' + new Date().toISOString() + '] [' + type + '] ' + msg + (detail ? '\n  ' + detail : '');
+  _errorLog.push(entry);
+  console.error(entry);
+  // Show the error badge if hidden
+  var badge = document.getElementById('error-log-badge');
+  if (badge) { badge.textContent = _errorLog.length; badge.classList.remove('hidden'); }
+  var btn = document.getElementById('error-log-btn');
+  if (btn) btn.classList.remove('hidden');
+}
+
+window.onerror = function(msg, src, line, col, err) {
+  _logError('JS ERROR', msg, 'Line ' + line + ' Col ' + col + ' — ' + (src || ''));
+};
+window.addEventListener('unhandledrejection', function(e) {
+  var reason = e.reason && e.reason.message ? e.reason.message : String(e.reason);
+  _logError('PROMISE', reason, e.reason && e.reason.stack ? e.reason.stack : '');
+});
+
+function downloadErrorLog() {
+  if (!_errorLog.length) return;
+  var header = 'InverseSatoshi Error Log\nGenerated: ' + new Date().toLocaleString() + '\n' + '='.repeat(60) + '\n\n';
+  var blob = new Blob([header + _errorLog.join('\n\n')], { type: 'text/plain' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'inversesatoshi-errors-' + Date.now() + '.txt';
+  a.click();
+}
+
+function clearErrorLog() {
+  _errorLog = [];
+  var badge = document.getElementById('error-log-badge');
+  if (badge) { badge.textContent = '0'; badge.classList.add('hidden'); }
+  var btn = document.getElementById('error-log-btn');
+  if (btn) btn.classList.add('hidden');
+}
+</script>
+
+
+<!-- ── Title Bar ─────────────────────────────────────────────────── -->
+<div id="titlebar">
+  <div id="titlebar-left">
+    <span class="tb-dot" id="tb-status"></span>
+    <span class="tb-title">₿ INVERSESATOSHI</span>
+    <span class="tb-badge" id="tb-badge">[ IDLE ]</span>
+  </div>
+  <div id="titlebar-right">
+    <span class="tb-ws-status" id="tb-ws-status">⬤ DISCONNECTED</span>
+    <div id="tb-live-badge" class="tb-live-badge hidden">LIVE</div>
+    <button id="error-log-btn" class="error-log-btn hidden" title="Errors detected — click to manage">
+      ⚠ ERRORS <span id="error-log-badge" class="error-badge hidden">0</span>
+    </button>
+    <div id="win-controls" class="win-controls">
+      <button class="wbtn" id="btn-min">─</button>
+      <button class="wbtn" id="btn-max">□</button>
+      <button class="wbtn danger" id="btn-close">✕</button>
+    </div>
+  </div>
+</div>
+
+<div id="layout">
+  <nav id="sidebar">
+    <button class="nav-btn active" data-tab="dashboard"    title="Dashboard">◈</button>
+    <button class="nav-btn"        data-tab="bots"         title="Active Bots">⚙</button>
+    <button class="nav-btn"        data-tab="charts"       title="Charts">↗</button>
+    <button class="nav-btn"        data-tab="watchlist"    title="Watchlist">◎</button>
+    <button class="nav-btn"        data-tab="trades"       title="Trades">⇄</button>
+    <button class="nav-btn"        data-tab="profiles"     title="Profiles">◉</button>
+    <button class="nav-btn"        data-tab="live-trading" title="Live Trading">⚡</button>
+    <button class="nav-btn"        data-tab="settings"     title="Settings">≡</button>
+    <div class="nav-spacer"></div>
+    <div id="bot-dot" class="bot-dot off"></div>
+  </nav>
+
+  <main id="content">
+
+    <!-- ══ DASHBOARD ══════════════════════════════════════════════ -->
+    <section id="tab-dashboard" class="tab active">
+
+      <!-- Master Portfolio Card -->
+      <div class="master-portfolio-card" id="master-portfolio-card">
+        <div class="mp-header">
+          <div>
+            <div class="mp-label">TOTAL PORTFOLIO VALUE</div>
+            <div class="mp-value" id="mp-value">$0.00</div>
+          </div>
+          <div class="mp-stats">
+            <div class="mp-stat"><div class="mp-stat-label">TOTAL P&L</div><div class="mp-stat-val" id="mp-pnl">—</div></div>
+            <div class="mp-stat"><div class="mp-stat-label">RETURN</div><div class="mp-stat-val" id="mp-return">—</div></div>
+            <div class="mp-stat"><div class="mp-stat-label">WIN RATE</div><div class="mp-stat-val" id="mp-winrate">—</div></div>
+            <div class="mp-stat"><div class="mp-stat-label">ACTIVE TRADERS</div><div class="mp-stat-val" id="mp-bots">0</div></div>
+            <div class="mp-stat"><div class="mp-stat-label">TOTAL TRADES</div><div class="mp-stat-val" id="mp-trades">0</div></div>
+          </div>
+        </div>
+        <div class="mp-chart-wrap">
+          <svg id="mp-svg" class="mp-svg" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="mpGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#f7931a" stop-opacity="0.2"/>
+                <stop offset="100%" stop-color="#f7931a" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <g id="mp-grid"></g>
+            <path id="mp-area" fill="url(#mpGrad)" d=""/>
+            <path id="mp-line" fill="none" stroke="#f7931a" stroke-width="2" stroke-linejoin="round" d=""/>
+          </svg>
+        </div>
+        <div class="mp-time-filters" id="mp-time-filters">
+          <button class="tf-btn" data-range="1H">1H</button>
+          <button class="tf-btn" data-range="1D">1D</button>
+          <button class="tf-btn" data-range="1W">1W</button>
+          <button class="tf-btn" data-range="1M">1M</button>
+          <button class="tf-btn active" data-range="ALL">ALL</button>
+        </div>
+      </div>
+
+      <!-- Bot instance cards -->
+      <div id="bot-instances" class="bot-instances"></div>
+
+      <!-- Deploy new bot -->
+      <div class="deploy-card" id="deploy-card">
+        <div class="deploy-card-title">DEPLOY NEW TRADER</div>
+        <div class="deploy-form">
+          <div class="deploy-row">
+            <div class="deploy-field">
+              <div class="field-label">PROFILE</div>
+              <select id="deploy-profile" class="deploy-select"></select>
+            </div>
+            <div class="deploy-field">
+              <div class="field-label">ASSET</div>
+              <div class="asset-selector" id="deploy-asset-selector">
+                <button class="asset-btn active" data-asset="BTC">₿ BTC</button>
+                <button class="asset-btn" data-asset="ETH">Ξ ETH</button>
+                <button class="asset-btn" data-asset="SOL">◎ SOL</button>
+                <button class="asset-btn" data-asset="XRP">✕ XRP</button>
+              </div>
+            </div>
+            <div class="deploy-field">
+              <div class="field-label">ALLOCATED BALANCE ($)</div>
+              <div class="input-group">
+                <span class="input-prefix">$</span>
+                <input type="text" id="deploy-balance" value="0" placeholder="0"/>
+              </div>
+              <div class="live-balance-hint hidden" id="live-balance-hint">
+                <span id="live-avail-label">Available: —</span>
+                <button class="use-max-btn" id="use-max-btn" type="button">USE MAX</button>
+              </div>
+              <div class="min-notional-hint" id="min-notional-hint" style="display:none">
+                ⚠ <strong>Order size too small for Binance.US.</strong><br>
+                Your profile's trade size is <span id="min-trade-pct">—</span>% — meaning the bot spends <span id="min-trade-pct2">—</span>% of your allocated balance on each order. With $<span id="min-bal-val">—</span> allocated, that's <strong>$<span id="min-order-val">—</span> per order</strong>, but Binance.US requires a minimum of <strong>$10</strong>.<br>
+                Allocate at least <strong>$<span id="min-alloc-val">—</span></strong> to guarantee every order clears the minimum.
+              </div>
+            </div>
+            <div class="deploy-field">
+              <div class="field-label">BOT LABEL (optional)</div>
+              <input type="text" id="deploy-label" placeholder="e.g. BTC Scalper"/>
+            </div>
+          </div>
+          <div class="deploy-actions">
+            <button id="deploy-btn" class="deploy-btn-main">▶ DEPLOY TRADER</button>
+            <button id="stop-all-btn" class="stop-all-btn">■ STOP ALL</button>
+          </div>
+          <div class="deploy-footer">
+            <div class="deploy-note">Each trader runs independently with its own allocated capital</div>
+            <div class="deploy-warmup-note" id="deploy-warmup-note"></div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ══ ACTIVE TRADERS ════════════════════════════════════════════ -->
+    <section id="tab-bots" class="tab">
+      <div class="card-header-row" style="margin-bottom:16px">
+        <span class="card-label" style="margin-bottom:0">ACTIVE TRADERS</span>
+        <span class="card-meta" id="bots-summary"></span>
+      </div>
+      <div id="bots-detail-list"></div>
+      <div id="bots-empty" class="empty-msg">No bots deployed yet. Go to Dashboard to deploy.</div>
+    </section>
+
+    <!-- ══ CHARTS ═════════════════════════════════════════════════ -->
+    <section id="tab-charts" class="tab">
+      <div class="card-label" style="margin-bottom:10px">SELECT BOT TO VIEW</div>
+      <div id="chart-bot-selector" class="chart-bot-selector"></div>
+      <div id="charts-empty" class="empty-msg" style="margin-top:20px">No bots running. Deploy a bot from the Dashboard.</div>
+      <div id="charts-live" class="hidden" style="margin-top:14px">
+        <div class="card" style="margin-bottom:14px">
+          <div class="card-header-row">
+            <span class="card-label" id="price-chart-label">PRICE</span>
+            <span class="card-meta" id="chart-price-val"></span>
+          </div>
+          <svg class="spark-svg" viewBox="0 0 500 80" preserveAspectRatio="none">
+            <defs><linearGradient id="priceGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#f7931a" stop-opacity="0.2"/>
+              <stop offset="100%" stop-color="#f7931a" stop-opacity="0"/>
+            </linearGradient></defs>
+            <path id="price-fill" fill="url(#priceGrad)" d=""/>
+            <path id="price-line" fill="none" stroke="#f7931a" stroke-width="1.5" d=""/>
+          </svg>
+        </div>
+        <div class="card">
+          <div class="card-header-row">
+            <span class="card-label">RSI</span>
+            <span class="card-meta" id="rsi-val-big">—</span>
+          </div>
+          <div class="rsi-track"><div id="rsi-bar" class="rsi-fill"></div></div>
+          <div class="rsi-labels">
+            <span class="green">OVERSOLD</span>
+            <span style="color:var(--text-dim)">NEUTRAL</span>
+            <span class="red">OVERBOUGHT</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══ WATCHLIST ═════════════════════════════════════════════ -->
+    <section id="tab-watchlist" class="tab">
+      <div class="watchlist-page-header">
+        <div>
+          <div class="card-label" style="margin-bottom:4px">LIVE WATCHLIST</div>
+          <div style="font-size:10px;color:var(--text-mute);letter-spacing:1px">Real-time Binance.US prices — updates every 500ms</div>
+        </div>
+        <span class="watchlist-status" id="watchlist-status">CONNECTING…</span>
+      </div>
+
+      <!-- 2×2 large cards -->
+      <div class="watchlist-page-grid">
+
+        <div class="wl-page-item" id="wl-BTC">
+          <div class="wl-page-header">
+            <div class="wl-page-left">
+              <span class="wl-page-icon">₿</span>
+              <div>
+                <div class="wl-page-name">Bitcoin</div>
+                <div class="wl-page-symbol">BTC / USDT</div>
+              </div>
+            </div>
+            <div class="wl-page-meta">
+              <div class="wl-price" id="wl-price-BTC">—</div>
+              <div class="wl-change" id="wl-change-BTC"></div>
+            </div>
+          </div>
+          <div class="wl-page-spark-wrap">
+            <svg class="wl-page-spark" id="wl-spark-BTC" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="wlGrad-BTC" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#f7931a" stop-opacity="0.18"/>
+                  <stop offset="100%" stop-color="#f7931a" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <path id="wl-spark-area-BTC" fill="url(#wlGrad-BTC)" d=""/>
+              <path id="wl-spark-line-BTC" fill="none" stroke="#f7931a" stroke-width="2" stroke-linejoin="round" d=""/>
+            </svg>
+          </div>
+          <div class="wl-page-stats">
+            <div class="wl-stat"><div class="wl-stat-label">HIGH</div><div class="wl-stat-val" id="wl-high-BTC">—</div></div>
+            <div class="wl-stat"><div class="wl-stat-label">LOW</div><div class="wl-stat-val" id="wl-low-BTC">—</div></div>
+            <div class="wl-stat"><div class="wl-stat-label">TICKS</div><div class="wl-stat-val" id="wl-ticks-BTC">0</div></div>
+          </div>
+        </div>
+
+        <div class="wl-page-item" id="wl-ETH">
+          <div class="wl-page-header">
+            <div class="wl-page-left">
+              <span class="wl-page-icon" style="color:#627eea">Ξ</span>
+              <div>
+                <div class="wl-page-name">Ethereum</div>
+                <div class="wl-page-symbol">ETH / USDT</div>
+              </div>
+            </div>
+            <div class="wl-page-meta">
+              <div class="wl-price" id="wl-price-ETH">—</div>
+              <div class="wl-change" id="wl-change-ETH"></div>
+            </div>
+          </div>
+          <div class="wl-page-spark-wrap">
+            <svg class="wl-page-spark" id="wl-spark-ETH" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="wlGrad-ETH" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#627eea" stop-opacity="0.18"/>
+                  <stop offset="100%" stop-color="#627eea" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <path id="wl-spark-area-ETH" fill="url(#wlGrad-ETH)" d=""/>
+              <path id="wl-spark-line-ETH" fill="none" stroke="#627eea" stroke-width="2" stroke-linejoin="round" d=""/>
+            </svg>
+          </div>
+          <div class="wl-page-stats">
+            <div class="wl-stat"><div class="wl-stat-label">HIGH</div><div class="wl-stat-val" id="wl-high-ETH">—</div></div>
+            <div class="wl-stat"><div class="wl-stat-label">LOW</div><div class="wl-stat-val" id="wl-low-ETH">—</div></div>
+            <div class="wl-stat"><div class="wl-stat-label">TICKS</div><div class="wl-stat-val" id="wl-ticks-ETH">0</div></div>
+          </div>
+        </div>
+
+        <div class="wl-page-item" id="wl-SOL">
+          <div class="wl-page-header">
+            <div class="wl-page-left">
+              <span class="wl-page-icon" style="color:#9945ff">◎</span>
+              <div>
+                <div class="wl-page-name">Solana</div>
+                <div class="wl-page-symbol">SOL / USDT</div>
+              </div>
+            </div>
+            <div class="wl-page-meta">
+              <div class="wl-price" id="wl-price-SOL">—</div>
+              <div class="wl-change" id="wl-change-SOL"></div>
+            </div>
+          </div>
+          <div class="wl-page-spark-wrap">
+            <svg class="wl-page-spark" id="wl-spark-SOL" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="wlGrad-SOL" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#9945ff" stop-opacity="0.18"/>
+                  <stop offset="100%" stop-color="#9945ff" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <path id="wl-spark-area-SOL" fill="url(#wlGrad-SOL)" d=""/>
+              <path id="wl-spark-line-SOL" fill="none" stroke="#9945ff" stroke-width="2" stroke-linejoin="round" d=""/>
+            </svg>
+          </div>
+          <div class="wl-page-stats">
+            <div class="wl-stat"><div class="wl-stat-label">HIGH</div><div class="wl-stat-val" id="wl-high-SOL">—</div></div>
+            <div class="wl-stat"><div class="wl-stat-label">LOW</div><div class="wl-stat-val" id="wl-low-SOL">—</div></div>
+            <div class="wl-stat"><div class="wl-stat-label">TICKS</div><div class="wl-stat-val" id="wl-ticks-SOL">0</div></div>
+          </div>
+        </div>
+
+        <div class="wl-page-item" id="wl-XRP">
+          <div class="wl-page-header">
+            <div class="wl-page-left">
+              <span class="wl-page-icon" style="color:#00aae4">✕</span>
+              <div>
+                <div class="wl-page-name">Ripple</div>
+                <div class="wl-page-symbol">XRP / USDT</div>
+              </div>
+            </div>
+            <div class="wl-page-meta">
+              <div class="wl-price" id="wl-price-XRP">—</div>
+              <div class="wl-change" id="wl-change-XRP"></div>
+            </div>
+          </div>
+          <div class="wl-page-spark-wrap">
+            <svg class="wl-page-spark" id="wl-spark-XRP" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="wlGrad-XRP" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#00aae4" stop-opacity="0.18"/>
+                  <stop offset="100%" stop-color="#00aae4" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <path id="wl-spark-area-XRP" fill="url(#wlGrad-XRP)" d=""/>
+              <path id="wl-spark-line-XRP" fill="none" stroke="#00aae4" stroke-width="2" stroke-linejoin="round" d=""/>
+            </svg>
+          </div>
+          <div class="wl-page-stats">
+            <div class="wl-stat"><div class="wl-stat-label">HIGH</div><div class="wl-stat-val" id="wl-high-XRP">—</div></div>
+            <div class="wl-stat"><div class="wl-stat-label">LOW</div><div class="wl-stat-val" id="wl-low-XRP">—</div></div>
+            <div class="wl-stat"><div class="wl-stat-label">TICKS</div><div class="wl-stat-val" id="wl-ticks-XRP">0</div></div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ══ TRADES ═════════════════════════════════════════════════ -->
+    <section id="tab-trades" class="tab">
+      <div class="card-header-row" style="margin-bottom:10px">
+        <span class="card-label" id="trades-count-label">ALL TRADES</span>
+        <select id="trade-filter" class="deploy-select" style="width:auto;padding:4px 10px"></select>
+      </div>
+      <div id="trades-empty" class="empty-msg">No trades yet.</div>
+      <div id="trades-table" class="hidden">
+        <div class="trade-header">
+          <span>TYPE</span><span>BOT</span><span>PRICE</span><span>AMOUNT</span><span>VALUE</span><span>TIME</span>
+        </div>
+        <div id="trades-body"></div>
+      </div>
+    </section>
+
+    <!-- ══ PROFILES ══════════════════════════════════════════════ -->
+    <section id="tab-profiles" class="tab">
+      <div class="card-header-row" style="margin-bottom:16px">
+        <span class="card-label" style="margin-bottom:0">STRATEGY PROFILES</span>
+        <button class="new-profile-btn" id="new-profile-btn">+ NEW PROFILE</button>
+      </div>
+      <div id="profiles-list"></div>
+      <div id="profile-form" class="profile-form hidden">
+        <div class="card">
+          <div class="card-label" id="form-title">NEW PROFILE</div>
+          <div class="form-field">
+            <label class="form-label">PROFILE NAME</label>
+            <input type="text" id="pf-name" placeholder="e.g. Aggressive, Scalper, Conservative"/>
+          </div>
+          <div class="form-section-label">SMA CROSSOVER</div>
+          <div class="form-row">
+            <div class="form-field"><label class="form-label">SHORT WINDOW</label><input type="number" id="pf-short" min="2" max="50" value="5"/></div>
+            <div class="form-field"><label class="form-label">LONG WINDOW</label><input type="number" id="pf-long" min="5" max="200" value="20"/></div>
+          </div>
+          <div class="form-section-label">RSI FILTER</div>
+          <div class="form-row">
+            <div class="form-field"><label class="form-label">RSI PERIOD</label><input type="number" id="pf-rsi-period" min="2" max="50" value="14"/></div>
+            <div class="form-field"><label class="form-label">OVERBOUGHT</label><input type="number" id="pf-overbought" min="50" max="95" value="70"/></div>
+            <div class="form-field"><label class="form-label">OVERSOLD</label><input type="number" id="pf-oversold" min="5" max="50" value="30"/></div>
+          </div>
+          <div class="form-section-label">EXECUTION</div>
+          <div class="form-row">
+            <div class="form-field"><label class="form-label">TRADE SIZE (%)</label><input type="number" id="pf-trade-size" min="1" max="100" value="25"/></div>
+          </div>
+          <div class="form-section-label">RISK MANAGEMENT <span class="form-section-optional">(optional — leave blank to disable)</span></div>
+          <div class="form-row">
+            <div class="form-field">
+              <label class="form-label">TREND EMA PERIOD</label>
+              <input type="number" id="pf-trend-ema" min="10" max="500" placeholder="e.g. 200"/>
+              <div class="form-hint">Only BUY when price is above this EMA (uptrend), only SELL when below (downtrend)</div>
+            </div>
+            <div class="form-field">
+              <label class="form-label">STOP LOSS (%)</label>
+              <input type="number" id="pf-stop-loss" min="0.1" max="50" step="0.1" placeholder="e.g. 5"/>
+              <div class="form-hint">Auto-sell entire position if it drops this % below your average cost</div>
+            </div>
+            <div class="form-field">
+              <label class="form-label">TAKE PROFIT (%)</label>
+              <input type="number" id="pf-take-profit" min="0.1" max="100" step="0.1" placeholder="e.g. 10"/>
+              <div class="form-hint">Auto-sell entire position when it gains this % above your average cost</div>
+            </div>
+          </div>
+          <div class="form-field"><label class="form-label">NOTES</label><textarea id="pf-notes" placeholder="Describe your strategy..."></textarea></div>
+          <div class="form-actions">
+            <button class="form-save-btn" id="form-save-btn">SAVE PROFILE</button>
+            <button class="form-cancel-btn" id="form-cancel-btn">CANCEL</button>
+          </div>
+          <div class="form-error hidden" id="form-error"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══ LIVE TRADING ══════════════════════════════════════════ -->
+    <section id="tab-live-trading" class="tab">
+      <div class="card-label" style="margin-bottom:16px">LIVE TRADING — BINANCE.US INTEGRATION</div>
+      <div class="mode-toggle-card card">
+        <div class="mode-toggle-header">
+          <div>
+            <div class="mode-title">TRADING MODE</div>
+            <div class="mode-sub">Switch between paper simulation and real Binance.US trading</div>
+          </div>
+          <div class="mode-switch-wrap">
+            <span class="mode-label">PAPER</span>
+            <div class="mode-toggle" id="mode-toggle"><div class="mode-toggle-knob"></div></div>
+            <span class="mode-label">LIVE</span>
+          </div>
+        </div>
+        <div id="paper-notice" class="mode-notice paper">✓ Paper trading active — all trades are simulated, no real funds used.</div>
+        <div id="live-notice" class="mode-notice live hidden">⚠ Live trading active — real funds on your Binance.US account will be used.</div>
+      </div>
+      <div class="card" style="margin-bottom:12px">
+        <div class="card-label">BINANCE.US API CREDENTIALS</div>
+        <div class="api-status-row">
+          <div class="api-status-dot" id="api-status-dot"></div>
+          <span class="api-status-text" id="api-status-text">Not connected</span>
+          <button class="api-test-btn" id="api-test-btn">TEST CONNECTION</button>
+        </div>
+        <div class="form-field">
+          <label class="form-label">API KEY</label>
+          <div class="api-input-wrap">
+            <input type="password" id="api-key-input" placeholder="Paste your Binance.US API key here"/>
+            <button class="api-toggle-btn" data-target="api-key-input">SHOW</button>
+          </div>
+        </div>
+        <div class="form-field">
+          <label class="form-label">SECRET KEY</label>
+          <div class="api-input-wrap">
+            <input type="password" id="api-secret-input" placeholder="Paste your Binance.US secret key here"/>
+            <button class="api-toggle-btn" data-target="api-secret-input">SHOW</button>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button class="form-save-btn" id="save-api-btn">SAVE CREDENTIALS</button>
+          <button class="form-cancel-btn" id="clear-api-btn">CLEAR</button>
+        </div>
+        <div class="api-help">
+          <div class="api-help-title">HOW TO GET YOUR BINANCE.US API KEYS</div>
+          <ol class="api-steps">
+            <li>Log in to <b>binance.us</b> → Account → API Management</li>
+            <li>Click <b>Create API</b> and complete identity verification</li>
+            <li>Enable <b>Read Info</b> and <b>Spot Trading</b> only</li>
+            <li>Leave IP restriction <b>unrestricted</b> (home IPs are dynamic)</li>
+            <li><b>Never enable Withdrawals</b> on a trading bot API key</li>
+          </ol>
+        </div>
+      </div>
+      <div class="card" id="live-account-card" style="display:none;margin-bottom:12px">
+        <div class="card-label">CONNECTED BINANCE.US ACCOUNT</div>
+        <div class="live-balances">
+          <div class="live-balance-row"><span class="lb-asset">USD</span><span class="lb-val" id="lb-usd-cash">—</span></div>
+          <div class="live-balance-row"><span class="lb-asset">USDT</span><span class="lb-val" id="lb-usdt">—</span></div>
+          <div class="live-balance-row"><span class="lb-asset">BTC</span><span class="lb-val" id="lb-btc">—</span></div>
+          <div class="live-balance-row"><span class="lb-asset">ETH</span><span class="lb-val" id="lb-eth">—</span></div>
+          <div class="live-balance-row"><span class="lb-asset">SOL</span><span class="lb-val" id="lb-sol">—</span></div>
+          <div class="live-balance-row"><span class="lb-asset">XRP</span><span class="lb-val" id="lb-xrp">—</span></div>
+        </div>
+        <button class="api-test-btn" id="refresh-balances-btn" style="margin-top:10px">↻ REFRESH BALANCES</button>
+      </div>
+      <div class="notice">⚠ NEVER share your API keys. Stored in the OS keychain (not localStorage) — signed in the app process, never exposed to the browser context. Sent exclusively to api.binance.us.</div>
+    </section>
+
+    <!-- ══ SETTINGS ══════════════════════════════════════════════ -->
+    <section id="tab-settings" class="tab">
+      <div class="card-label" style="margin-bottom:14px">PLATFORM SETTINGS</div>
+      <div class="card" style="margin-bottom:12px">
+        <div class="card-label small">PRICE FEED</div>
+        <div class="setting-row"><span>Exchange</span><span><b>Binance.US</b></span></div>
+        <div class="setting-row"><span>Stream Type</span><span><b>bookTicker</b> (best bid/ask mid-price)</span></div>
+        <div class="setting-row"><span>Update Frequency</span><span><b>Real-time</b> (every order book change)</span></div>
+        <div class="setting-row"><span>Strategy Tick</span><span><b>Every 15 seconds</b></span></div>
+      </div>
+      <div class="card" id="error-log-card">
+        <div class="card-label small">ERROR LOG</div>
+        <div class="setting-row"><span>Errors Captured</span><span id="settings-error-count" style="color:var(--text)">0</span></div>
+        <div style="display:flex;gap:8px;margin-top:12px">
+          <button class="form-save-btn" id="settings-download-log-btn" style="font-size:10px;padding:8px 18px" onclick="downloadErrorLog()">⬇ DOWNLOAD LOG</button>
+          <button class="form-cancel-btn" id="settings-clear-log-btn" style="font-size:10px;padding:8px 18px" onclick="clearErrorLog();document.getElementById('settings-error-count').textContent='0'">✕ CLEAR LOG</button>
+        </div>
+        <div class="notice" style="margin-top:10px;font-size:10px">Log captures JS errors and promise rejections. Download and share with support when reporting issues.</div>
+      </div>
+
+      <div class="card">
+        <div class="card-label small">MULTI-TRADER</div>
+        <div class="setting-row"><span>Max Simultaneous Traders</span><span><b>Unlimited</b></span></div>
+        <div class="setting-row"><span>Capital Isolation</span><span><b>Each bot has its own allocated balance</b></span></div>
+        <div class="setting-row"><span>Shared Price Feed</span><span><b>Yes</b> — one connection shared across all bots</span></div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- ── Deploy Confirmation Modal ────────────────────────────────── -->
+<div id="deploy-confirm-modal" class="modal-overlay hidden">
+  <div class="modal-box">
+    <div class="modal-icon">▶</div>
+    <div class="modal-title">CONFIRM DEPLOY</div>
+    <div class="modal-body">
+      <div class="deploy-confirm-grid">
+        <div class="dcg-row">
+          <span class="dcg-label">MODE</span>
+          <span class="dcg-val" id="dcm-mode">—</span>
+        </div>
+        <div class="dcg-row">
+          <span class="dcg-label">ASSET</span>
+          <span class="dcg-val" id="dcm-asset">—</span>
+        </div>
+        <div class="dcg-row">
+          <span class="dcg-label">PROFILE</span>
+          <span class="dcg-val" id="dcm-profile">—</span>
+        </div>
+        <div class="dcg-row">
+          <span class="dcg-label">BOT LABEL</span>
+          <span class="dcg-val" id="dcm-label">—</span>
+        </div>
+        <div class="dcg-divider"></div>
+        <div class="dcg-row dcg-total">
+          <span class="dcg-label">ALLOCATED</span>
+          <span class="dcg-val" id="dcm-balance">—</span>
+        </div>
+      </div>
+      <div id="dcm-live-warning" class="modal-caution hidden" style="margin-top:14px">
+        ⚠ This will use <strong id="dcm-live-amount">—</strong> of real funds from your Binance.US account.
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button id="deploy-confirm-btn" class="modal-confirm-btn">CONFIRM &amp; DEPLOY</button>
+      <button id="deploy-cancel-btn" class="modal-cancel-btn">CANCEL</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Live Mode Warning Modal ──────────────────────────────────── -->
+<div id="live-mode-modal" class="modal-overlay hidden">
+  <div class="modal-box">
+    <div class="modal-icon">⚡</div>
+    <div class="modal-title">SWITCH TO LIVE TRADING?</div>
+    <div class="modal-body">
+      You have <span id="modal-bot-count">0</span> active paper trading session(s) running.<br><br>
+      Switching to <b>Live Mode</b> will <span class="modal-warn">immediately stop all paper trading bots</span>. You will then need to re-deploy your bots in live mode using real funds from your Binance.US account.<br><br>
+      <span class="modal-caution">⚠ Real money will be used. Make sure your API keys are configured correctly.</span>
+    </div>
+    <div class="modal-actions">
+      <button id="modal-confirm-btn" class="modal-confirm-btn">STOP PAPER & SWITCH TO LIVE</button>
+      <button id="modal-cancel-btn" class="modal-cancel-btn">CANCEL</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="js/app.js"></script>
+
+
+</body>
+</html>
